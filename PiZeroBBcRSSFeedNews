@@ -1,0 +1,65 @@
+from luma.core.interface.serial import i2c
+from luma.oled.device import ssd1306
+from PIL import Image, ImageDraw, ImageFont
+import feedparser
+import time
+from datetime import datetime
+import email.utils
+
+# Setup OLED (128x64)
+serial = i2c(port=1, address=0x3C)
+device = ssd1306(serial, width=128, height=64)
+
+# Use Unicode-capable TTF font
+font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+font = ImageFont.truetype(font_path, 12)
+
+# Fetch headlines + timestamp
+def get_headlines():
+    url = "http://feeds.bbci.co.uk/news/rss.xml"
+    feed = feedparser.parse(url)
+    headlines = []
+    for entry in feed.entries[:5]:
+        title = entry.title
+        try:
+            published_time = datetime(*email.utils.parsedate(entry.published)[:6]).strftime('%H:%M')
+            # published_time = datetime.now().strftime('%H:%M') If You Want to Show Current Time Instead:
+        except:
+            published_time = "??:??"
+        source = feed.feed.title if "title" in feed.feed else "BBC"
+        meta = f"{published_time} | {source}"
+        headlines.append((title, meta))
+    return headlines
+
+# Scroll long headline on line 1, show time/source on line 2
+def display_headline(title, meta, device, font, delay=0.05, pause=1):
+    draw = ImageDraw.Draw(Image.new("1", (1, 1)))
+    title_bbox = draw.textbbox((0, 0), title, font=font)
+    title_width = title_bbox[2] - title_bbox[0]
+
+    line1_y = 0
+    line2_y = 16
+
+    if title_width <= device.width:
+        image = Image.new("1", (device.width, device.height))
+        draw = ImageDraw.Draw(image)
+        draw.text((0, line1_y), title, font=font, fill=255)
+        draw.text((0, line2_y), meta, font=font, fill=255)
+        device.display(image)
+        time.sleep(pause)
+    else:
+        for offset in range(0, title_width - device.width + 1):
+            image = Image.new("1", (device.width, device.height))
+            draw = ImageDraw.Draw(image)
+            draw.text((-offset, line1_y), title, font=font, fill=255)
+            draw.text((0, line2_y), meta, font=font, fill=255)
+            device.display(image)
+            time.sleep(delay)
+        time.sleep(pause)
+
+# Main loop
+while True:
+    headlines = get_headlines()
+    for title, meta in headlines:
+        display_headline(title, meta, device, font)
+
